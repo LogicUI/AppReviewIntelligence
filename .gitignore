@@ -1,0 +1,29 @@
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.token
+secrets/
+.secrets/
+
+# Local runtime data (persistent bind mounts)
+.local/
+
+# n8n sensitive backups/state
+n8n_backup/credentials.json
+n8n_backup/n8n_data/
+
+# Database backups and dumps
+n8n_backup/
+supabase_backup/
+*.backup
+*.bak
+*.sql
+*.dump
+*.list
+
+# Logs and OS junk
+*.log
+.DS_Store

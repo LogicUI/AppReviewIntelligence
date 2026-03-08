@@ -1,0 +1,164 @@
+name: app-intelligence-local
+
+x-n8n-env: &n8n-env
+  DB_TYPE: postgresdb
+  DB_POSTGRESDB_HOST: postgres
+  DB_POSTGRESDB_PORT: 5432
+  DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+  DB_POSTGRESDB_USER: ${POSTGRES_USER}
+  DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+  DB_POSTGRESDB_SCHEMA: public
+  N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+  N8N_HOST: localhost
+  N8N_PORT: 5678
+  N8N_PROTOCOL: http
+  N8N_SECURE_COOKIE: "false"
+  N8N_BASIC_AUTH_ACTIVE: ${N8N_BASIC_AUTH_ACTIVE}
+  N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER}
+  N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD}
+  TZ: ${TZ}
+  GENERIC_TIMEZONE: ${TZ}
+  OLLAMA_HOST: http://ollama:11434
+  OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL}
+
+services:
+  postgres:
+    image: supabase/postgres:15.8.1.060
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - ./.local/postgres:/var/lib/postgresql/data
+      - ./supabase_backup:/backups:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - app_net
+
+  supabase-meta:
+    image: supabase/postgres-meta:v0.95.2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PG_META_PORT: 8080
+      PG_META_DB_HOST: postgres
+      PG_META_DB_PORT: 5432
+      PG_META_DB_NAME: ${POSTGRES_DB}
+      PG_META_DB_USER: ${POSTGRES_USER}
+      PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      CRYPTO_KEY: ${SUPABASE_PG_META_CRYPTO_KEY}
+    networks:
+      - app_net
+
+  supabase-studio:
+    image: supabase/studio:2026.02.16-sha-26c615c
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      supabase-meta:
+        condition: service_started
+    environment:
+      HOSTNAME: "::"
+      STUDIO_PG_META_URL: http://supabase-meta:8080
+      POSTGRES_PORT: 5432
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PG_META_CRYPTO_KEY: ${SUPABASE_PG_META_CRYPTO_KEY}
+      DEFAULT_ORGANIZATION_NAME: ${SUPABASE_STUDIO_DEFAULT_ORGANIZATION}
+      DEFAULT_PROJECT_NAME: ${SUPABASE_STUDIO_DEFAULT_PROJECT}
+      OPENAI_API_KEY: ${SUPABASE_OPENAI_API_KEY:-}
+      SUPABASE_URL: ${SUPABASE_API_URL}
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      AUTH_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      NEXT_PUBLIC_ENABLE_LOGS: false
+      SNIPPETS_MANAGEMENT_FOLDER: /app/snippets
+      EDGE_FUNCTIONS_MANAGEMENT_FOLDER: /app/edge-functions
+    ports:
+      - "${SUPABASE_STUDIO_PORT}:3000"
+    volumes:
+      - ./.local/supabase/snippets:/app/snippets
+      - ./.local/supabase/functions:/app/edge-functions
+    networks:
+      - app_net
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    environment:
+      <<: *n8n-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    ports:
+      - "${N8N_PORT}:5678"
+    volumes:
+      - ./.local/n8n:/home/node/.n8n
+      - ./n8n_backup:/backups:ro
+    networks:
+      - app_net
+
+  n8n-import:
+    image: n8nio/n8n:latest
+    restart: "no"
+    environment:
+      <<: *n8n-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./.local/n8n:/home/node/.n8n
+      - ./n8n_backup:/backups:ro
+      - ./scripts/n8n_bootstrap_import.sh:/scripts/n8n_bootstrap_import.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/n8n_bootstrap_import.sh"]
+    networks:
+      - app_net
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT}:11434"
+    volumes:
+      - ./.local/ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - app_net
+
+  ollama-init:
+    image: ollama/ollama:latest
+    restart: "no"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ./scripts/ollama_bootstrap.sh:/scripts/ollama_bootstrap.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/ollama_bootstrap.sh"]
+    networks:
+      - app_net
+
+networks:
+  app_net:
+    name: app-intelligence-net
