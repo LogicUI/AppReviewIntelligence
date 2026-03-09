@@ -1,0 +1,7 @@
+.venv/
+.uv-cache/
+app/__pycache__/
+.pytest_cache/
+**/__pycache__/
+data/checkpoint.json
+data/reviews.jsonl
