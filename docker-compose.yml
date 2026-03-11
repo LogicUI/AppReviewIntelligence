@@ -4,7 +4,7 @@ x-n8n-env: &n8n-env
   DB_TYPE: postgresdb
   DB_POSTGRESDB_HOST: postgres
   DB_POSTGRESDB_PORT: 5432
-  DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+  DB_POSTGRESDB_DATABASE: ${N8N_DB_NAME:-n8n}
   DB_POSTGRESDB_USER: ${POSTGRES_USER}
   DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
   DB_POSTGRESDB_SCHEMA: public
@@ -14,6 +14,7 @@ x-n8n-env: &n8n-env
   N8N_PROTOCOL: http
   N8N_SECURE_COOKIE: "false"
   N8N_BASIC_AUTH_ACTIVE: ${N8N_BASIC_AUTH_ACTIVE}
+  N8N_USER_MANAGEMENT_DISABLED: ${N8N_USER_MANAGEMENT_DISABLED:-true}
   N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER}
   N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD}
   TZ: ${TZ}
@@ -91,6 +92,65 @@ services:
     volumes:
       - ./.local/supabase/snippets:/app/snippets
       - ./.local/supabase/functions:/app/edge-functions
+    networks:
+      - app_net
+
+  supabase-rest:
+    image: postgrest/postgrest:v12.2.3
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: postgres
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      PGRST_SERVER_PROXY_URI: http://localhost:54321
+    networks:
+      - app_net
+
+  supabase-auth:
+    image: supabase/gotrue:v2.177.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?search_path=auth
+      GOTRUE_DB_NAMESPACE: auth
+      GOTRUE_SITE_URL: ${SUPABASE_PUBLIC_URL}
+      GOTRUE_URI_ALLOW_LIST: ${SUPABASE_PUBLIC_URL}
+      GOTRUE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      API_EXTERNAL_URL: ${SUPABASE_API_URL}
+    networks:
+      - app_net
+
+  supabase-kong:
+    image: kong:2.8.1
+    restart: unless-stopped
+    depends_on:
+      supabase-rest:
+        condition: service_started
+      supabase-auth:
+        condition: service_started
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_PLUGINS: bundled
+    ports:
+      - "54321:8000"
+    volumes:
+      - ./supabase/kong.yml:/home/kong/kong.yml:ro
     networks:
       - app_net
 

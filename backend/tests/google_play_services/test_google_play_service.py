@@ -20,7 +20,8 @@ from app.schemas.google_play.response import (
     ScrapeGoogleAppStoreReviewResponse,
     ScrapeGoogleAppStoreResponse,
 )
-from app.services import google_play_service as svc
+from app.services.google_play_service import checkpoint_service as checkpoint_svc
+from app.services.google_play_service import play_scrapper_service as svc
 
 
 def _token(value: str = "tok") -> _ContinuationToken:
@@ -131,6 +132,8 @@ def test_discover_apps_advances_scan_cursor_and_queues(monkeypatch: pytest.Monke
             scan_terms=state["scan_terms"],
             seen_app_ids=seen_app_ids,
             completed_apps=completed_apps,
+            excluded_app_ids=set(),
+            excluded_app_name_keywords=[],
         )
     )
 
@@ -226,7 +229,14 @@ def test_apply_fetch_results_updates_state_and_dedupe() -> None:
             app_name="App A",
             query="a",
             pages_done=1,
-            rows=[{"reviewId": "already"}, {"reviewId": "new-1"}],
+            rows=[
+                {"reviewId": "already", "content": "good"},
+                {
+                    "reviewId": "new-1",
+                    "content": "I use this app daily for notes and the reminder feature helps my workflow.",
+                    "thumbsUpCount": 4,
+                },
+            ],
             next_cursor=None,
             completed=True,
             errors=[],
@@ -236,14 +246,20 @@ def test_apply_fetch_results_updates_state_and_dedupe() -> None:
             app_name="App B",
             query="b",
             pages_done=2,
-            rows=[{"reviewId": "new-2"}],
+            rows=[
+                {
+                    "reviewId": "new-2",
+                    "content": "After update sync is slow and sometimes crashes when opening tasks.",
+                    "thumbsUpCount": 2,
+                }
+            ],
             next_cursor=_token("resume-b"),
             completed=False,
             errors=[{"stage": "reviews", "appId": "com.b", "error": "temporary"}],
         ),
     ]
 
-    processed_apps, new_reviews, output_lines, response_reviews, errors = svc._apply_fetch_results(
+    processed_apps, new_reviews, output_lines, raw_records, response_reviews, errors = svc._apply_fetch_results(
         state=state,
         results=results,
         seen_review_ids=seen_review_ids,
@@ -253,6 +269,7 @@ def test_apply_fetch_results_updates_state_and_dedupe() -> None:
     assert processed_apps == 2
     assert new_reviews == 2
     assert len(output_lines) == 2
+    assert len(raw_records) == 2
     assert len(response_reviews) == 2
     assert state["app_review_pages"]["com.a"] == 3
     assert state["app_review_pages"]["com.b"] == 2
@@ -330,6 +347,22 @@ def test_run_scrape_orchestrates_and_returns_typed_response(monkeypatch: pytest.
             1,
             ['{"reviewId":"r-1"}\n'],
             [
+                {
+                    "review_id": "r-1",
+                    "app_id": "com.app",
+                    "app_name": "App Name",
+                    "scan_term": "a",
+                    "source_type": "playstore",
+                    "source_name": "App Name",
+                    "url": "https://play.google.com/store/apps/details?id=com.app",
+                    "title": None,
+                    "raw_text": "good",
+                    "rating": 5,
+                    "reviewed_at": None,
+                    "review_payload": {"reviewId": "r-1", "content": "good"},
+                }
+            ],
+            [
                 ScrapeGoogleAppStoreReviewResponse(
                     appId="com.app",
                     appName="App Name",
@@ -344,22 +377,10 @@ def test_run_scrape_orchestrates_and_returns_typed_response(monkeypatch: pytest.
     monkeypatch.setattr(svc, "_discover_apps", fake_discover_apps)
     monkeypatch.setattr(svc, "_fetch_all_reviews", fake_fetch_all_reviews)
     monkeypatch.setattr(svc, "_apply_fetch_results", fake_apply_fetch_results)
+    monkeypatch.setattr(svc, "append_raw_records", lambda records: 1)
     monkeypatch.setattr(svc, "append_reviews", lambda lines: None)
     monkeypatch.setattr(svc, "_finalize_state", lambda s, a, r, c: s.update({"last_run_at": "now"}))
     monkeypatch.setattr(svc, "save_state", lambda s: None)
-    monkeypatch.setattr(
-        svc,
-        "build_checkpoint_summary",
-        lambda s: {
-            "scan_index": 0,
-            "scan_terms_count": 1,
-            "seen_app_count": 1,
-            "seen_review_count": 1,
-            "apps_with_review_cursor": 0,
-            "completed_app_count": 1,
-            "last_run_at": "now",
-        },
-    )
 
     response = asyncio.run(svc.run_scrape(req))
 
@@ -376,9 +397,9 @@ def test_get_checkpoint_returns_typed_response(monkeypatch: pytest.MonkeyPatch) 
     `ScrapeGoogleAppStoreCheckpointResponse` with expected values.
     """
 
-    monkeypatch.setattr(svc, "load_state", lambda: {"dummy": True})
+    monkeypatch.setattr(checkpoint_svc, "load_state", lambda: {"dummy": True})
     monkeypatch.setattr(
-        svc,
+        checkpoint_svc,
         "build_checkpoint_summary",
         lambda _: {
             "scan_index": 5,
@@ -391,7 +412,7 @@ def test_get_checkpoint_returns_typed_response(monkeypatch: pytest.MonkeyPatch) 
         },
     )
 
-    checkpoint = svc.get_checkpoint()
+    checkpoint = checkpoint_svc.get_checkpoint()
 
     assert isinstance(checkpoint, ScrapeGoogleAppStoreCheckpointResponse)
     assert checkpoint.scan_index == 5

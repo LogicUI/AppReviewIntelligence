@@ -10,6 +10,9 @@ python = "^3.12"
 fastapi = "^0.135.1"
 uvicorn = "^0.41.0"
 google-play-scraper = "^1.2.7"
+apscheduler = "^3.11.1"
+psycopg = { version = "^3.2.12", extras = ["binary"] }
+sqlalchemy = "^2.0.44"
 
 [build-system]
 requires = ["poetry-core>=1.9.0"]

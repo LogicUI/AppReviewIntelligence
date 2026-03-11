@@ -15,6 +15,15 @@ class ScrapeGoogleAppStoreRequest(BaseModel):
         review_pages_per_app: Number of pages to advance for each app per run.
         max_concurrency: Max concurrent app review tasks in async gather.
         sort: Review ordering strategy (`NEWEST`, `RATING`, etc. from scraper).
+        target_reviews_count: Optional minimum number of unique reviews to
+            collect before ending this API run.
+        max_run_cycles: Maximum internal scrape cycles executed in one API run.
+            Used as a safety cap when `target_reviews_count` is set.
+        discovery_terms: Optional custom discovery terms used instead of
+            checkpoint scan terms for this API run.
+        exclude_app_ids: Optional exact app IDs to exclude from discovery.
+        exclude_app_name_keywords: Optional case-insensitive app-name keywords
+            used to exclude discovered apps.
     """
 
     country: str = "us"
@@ -25,3 +34,8 @@ class ScrapeGoogleAppStoreRequest(BaseModel):
     review_pages_per_app: int = Field(default=1, ge=1, le=20)
     max_concurrency: int = Field(default=5, ge=1, le=20)
     sort: str = Field(default="NEWEST")
+    target_reviews_count: int | None = Field(default=None, ge=1, le=10000)
+    max_run_cycles: int = Field(default=20, ge=1, le=500)
+    discovery_terms: list[str] | None = None
+    exclude_app_ids: list[str] = Field(default_factory=list)
+    exclude_app_name_keywords: list[str] = Field(default_factory=list)
