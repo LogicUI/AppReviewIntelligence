@@ -1,4 +1,10 @@
-"""Database I/O helpers for enrichment ETL source reads and target writes."""
+"""Database I/O utilities for ETL extraction and load phases.
+
+This module contains pure persistence helpers:
+1. SQLAlchemy engine construction
+2. source-row reads from quality-ready tables
+3. upsert writes into `public.scraped_text`
+"""
 
 from __future__ import annotations
 
@@ -17,7 +23,11 @@ SOURCE_TABLES = (
 
 
 def build_engine(dsn: str) -> Engine:
-    """Build SQLAlchemy engine for Supabase/Postgres ETL operations."""
+    """Build a SQLAlchemy engine for Supabase/Postgres operations.
+
+    The function normalizes `postgresql://` DSNs to SQLAlchemy's
+    `postgresql+psycopg://` dialect form when needed.
+    """
 
     normalized = dsn
     if dsn.startswith("postgresql://"):
@@ -33,7 +43,18 @@ def fetch_source_batch(
     limit: int,
     offset: int,
 ) -> list[SourceRecord]:
-    """Fetch one source batch and normalize into canonical records."""
+    """Fetch one source batch and normalize rows into `SourceRecord` values.
+
+    Args:
+        engine: Active SQLAlchemy engine.
+        table_name: Source table name under the `public` schema.
+        source_type: Canonical source tag to attach to each normalized row.
+        limit: Batch size.
+        offset: Offset used for pagination.
+
+    Returns:
+        list[SourceRecord]: Filtered and normalized records with non-empty text.
+    """
 
     stmt = text(f"select * from public.{table_name} limit :limit offset :offset")
     with engine.begin() as conn:
@@ -68,7 +89,13 @@ def fetch_source_batch(
 
 
 def upsert_scraped_text(engine: Engine, row: PersistableRecord) -> int:
-    """Upsert one row into `public.scraped_text` by URL conflict key."""
+    """Upsert one enrichment row into `public.scraped_text`.
+
+    Conflict resolution is keyed on `(source_type, url, raw_text_hash)` so app-store
+    sources can persist multiple distinct reviews for the same app URL.
+    Existing rows are updated with the latest enrichment payload, including
+    vector embedding when available.
+    """
 
     stmt = text(
         """
@@ -103,7 +130,7 @@ def upsert_scraped_text(engine: Engine, row: PersistableRecord) -> int:
             :occurred_at,
             cast(:embedding as vector)
         )
-        on conflict (url) do update
+        on conflict (source_type, url, raw_text_hash) do update
         set
             source_type = excluded.source_type,
             source_name = excluded.source_name,
@@ -144,8 +171,18 @@ def upsert_scraped_text(engine: Engine, row: PersistableRecord) -> int:
 
 
 def _first_non_empty_str(row: Any, keys: list[str]) -> str | None:
+    """Extract the first non-empty string value from a row mapping.
+
+    Args:
+        row: Mapping-like SQLAlchemy row payload.
+        keys: Candidate column names ordered by priority.
+
+    Returns:
+        str | None: First stripped non-empty value, otherwise `None`.
+    """
+    getter = getattr(row, "get", None)
     for key in keys:
-        value = row.get(key) if isinstance(row, dict) else None
+        value = getter(key) if callable(getter) else None
         if value is None:
             continue
         text_value = str(value).strip()
@@ -155,12 +192,29 @@ def _first_non_empty_str(row: Any, keys: list[str]) -> str | None:
 
 
 def _json_dumps(value: dict[str, Any]) -> str:
+    """Serialize JSON payload for SQL parameter binding.
+
+    Args:
+        value: Dictionary payload to serialize.
+
+    Returns:
+        str: JSON string with ASCII-safe escaping for DB writes.
+    """
     import json
 
     return json.dumps(value, ensure_ascii=True)
 
 
 def _vector_literal(values: list[float] | None) -> str | None:
+    """Convert embedding values into pgvector literal text.
+
+    Args:
+        values: Optional embedding vector values.
+
+    Returns:
+        str | None: Postgres vector literal like `[0.1,0.2,...]`, or `None`
+        when no embedding is available.
+    """
     if not values:
         return None
     return "[" + ",".join(f"{x:.10f}" for x in values) + "]"

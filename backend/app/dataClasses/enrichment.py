@@ -99,6 +99,7 @@ class EnrichmentSettings:
     deepseek_base_url: str
     ollama_base_url: str
     ollama_model: str
+    ollama_timeout_seconds: int
 
 
 @dataclass(frozen=True)

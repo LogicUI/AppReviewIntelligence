@@ -14,6 +14,7 @@ secrets/
 # n8n sensitive backups/state
 n8n_backup/credentials.json
 n8n_backup/n8n_data/
+frontend-mockup/
 
 # Database backups and dumps
 n8n_backup/

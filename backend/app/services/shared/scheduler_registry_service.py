@@ -7,12 +7,12 @@ from typing import Any
 from app.dataClasses.shared import SchedulerProviderAdapter
 from app.services.shared.logger import get_logger
 
-from app.schemas.apple_app_store.request import ScrapeAppleAppStoreRequest
-from app.schemas.apple_app_store.response import AppleAppStoreSchedulerResponse
-from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest
-from app.schemas.google_play.response import GooglePlaySchedulerResponse
-from app.schemas.reddit.request import ScrapeRedditRequest
-from app.schemas.reddit.response import RedditSchedulerResponse
+from app.pydanticSchemas.apple_app_store.request import ScrapeAppleAppStoreRequest
+from app.pydanticSchemas.apple_app_store.response import AppleAppStoreSchedulerResponse
+from app.pydanticSchemas.google_play.request import ScrapeGoogleAppStoreRequest
+from app.pydanticSchemas.google_play.response import GooglePlaySchedulerResponse
+from app.pydanticSchemas.reddit.request import ScrapeRedditRequest
+from app.pydanticSchemas.reddit.response import RedditSchedulerResponse
 from app.services.apple_app_store_service.apple_app_store_scheduler_service import (
     scheduler_shutdown as apple_scheduler_shutdown,
 )

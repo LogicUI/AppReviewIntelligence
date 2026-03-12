@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from google_play_scraper.features.reviews import _ContinuationToken
-from app.schemas.google_play.response import ScrapeGoogleAppStoreReviewResponse
+from app.pydanticSchemas.google_play.response import ScrapeGoogleAppStoreReviewResponse
 
 
 @dataclass(frozen=True)

@@ -50,7 +50,7 @@ Use upsert semantics:
 Use DeepSeek as the default model.
 
 Important architecture requirement:
-1. Use `llmflows` as the LLM orchestration layer where possible.
+1. Use `LangChain` as the LLM orchestration layer.
 2. Add your own app-level provider abstraction layer so provider/model can be swapped later.
 3. Implement provider interfaces/adapters such as:
    - `LlmProviderAdapter`

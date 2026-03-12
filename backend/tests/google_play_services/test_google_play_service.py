@@ -14,8 +14,8 @@ from google_play_scraper import Sort
 from google_play_scraper.features.reviews import _ContinuationToken
 
 from app.dataClasses.google_play import AppReviewFetchResult
-from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest
-from app.schemas.google_play.response import (
+from app.pydanticSchemas.google_play.request import ScrapeGoogleAppStoreRequest
+from app.pydanticSchemas.google_play.response import (
     ScrapeGoogleAppStoreCheckpointResponse,
     ScrapeGoogleAppStoreReviewResponse,
     ScrapeGoogleAppStoreResponse,

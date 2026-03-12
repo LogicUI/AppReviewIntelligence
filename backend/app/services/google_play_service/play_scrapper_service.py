@@ -20,9 +20,9 @@ from app.dataClasses.google_play import (
     DiscoverAppsResult,
     ExclusionFilters,
 )
-from app.schemas.google_play.exception import ScrapeGoogleAppStoreException
-from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest
-from app.schemas.google_play.response import (
+from app.pydanticSchemas.google_play.exception import ScrapeGoogleAppStoreException
+from app.pydanticSchemas.google_play.request import ScrapeGoogleAppStoreRequest
+from app.pydanticSchemas.google_play.response import (
     ScrapeGoogleAppStoreReviewResponse,
     ScrapeGoogleAppStoreResponse,
 )

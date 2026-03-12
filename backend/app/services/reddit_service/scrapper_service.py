@@ -19,9 +19,9 @@ from app.dataClasses.reddit import (
     DiscoverAppsResult,
     ExclusionFilters,
 )
-from app.schemas.reddit.exception import ScrapeRedditException
-from app.schemas.reddit.request import ScrapeRedditRequest
-from app.schemas.reddit.response import ScrapeRedditResponse, ScrapeRedditReviewResponse
+from app.pydanticSchemas.reddit.exception import ScrapeRedditException
+from app.pydanticSchemas.reddit.request import ScrapeRedditRequest
+from app.pydanticSchemas.reddit.response import ScrapeRedditResponse, ScrapeRedditReviewResponse
 from app.services.reddit_service.checkpoint_service import (
     append_raw_records,
     append_reviews,

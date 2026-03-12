@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from app.schemas.reddit.response import ScrapeRedditReviewResponse
+from app.pydanticSchemas.reddit.response import ScrapeRedditReviewResponse
 
 
 @dataclass(frozen=True)

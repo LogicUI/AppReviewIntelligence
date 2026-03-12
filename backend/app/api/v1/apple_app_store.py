@@ -2,10 +2,10 @@
 
 from fastapi import APIRouter
 
-from app.schemas.apple_app_store.request import (
+from app.pydanticSchemas.apple_app_store.request import (
     ScrapeAppleAppStoreRequest,
 )
-from app.schemas.apple_app_store.response import (
+from app.pydanticSchemas.apple_app_store.response import (
     ScrapeAppleAppStoreCheckpointResponse,
     ScrapeAppleAppStoreResponse,
 )

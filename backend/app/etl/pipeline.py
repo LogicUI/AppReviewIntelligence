@@ -1,4 +1,9 @@
-"""Async orchestration pipeline for Supabase enrichment ETL."""
+"""Async orchestration for the Supabase-to-enrichment ETL pipeline.
+
+The pipeline performs batched extraction from quality-ready source tables,
+applies LLM enrichment with validation, generates embeddings, and persists
+normalized output into `public.scraped_text`.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +18,6 @@ from app.dataClasses.enrichment import (
 from app.etl.db_io import SOURCE_TABLES, fetch_source_batch, upsert_scraped_text
 from app.etl.validation import (
     compose_embedding_text,
-    parse_json_or_null,
     to_persistable,
     validate_enrichment_payload,
 )
@@ -23,16 +27,35 @@ logger = get_logger(__name__)
 
 
 class EnrichmentPipeline:
-    """End-to-end enrichment ETL runner with async worker pool."""
+    """End-to-end enrichment runner using bounded asynchronous concurrency.
+
+    The class owns:
+    1. source-table iteration
+    2. per-record filtering and enrichment
+    3. embedding generation
+    4. database upsert and run statistics
+    """
 
     def __init__(self, *, engine, providers: ProviderBundle, config: EnrichmentPipelineConfig) -> None:
+        """Initialize pipeline dependencies and worker semaphore.
+
+        Args:
+            engine: SQLAlchemy engine for reading source rows and writing output.
+            providers: LLM + embedding adapters used during enrichment.
+            config: Runtime controls for batch size and concurrency.
+        """
         self._engine = engine
         self._providers = providers
         self._config = config
         self._semaphore = asyncio.Semaphore(config.max_concurrency)
 
     async def run(self) -> EnrichmentRunStats:
-        """Run full ETL flow across all configured source tables."""
+        """Run ETL flow across all configured source tables.
+
+        Returns:
+            EnrichmentRunStats: Aggregated counters for extraction, filtering,
+            enrichment validity, embedding coverage, and write outcomes.
+        """
 
         stats = EnrichmentRunStats()
 
@@ -53,6 +76,13 @@ class EnrichmentPipeline:
         return stats
 
     async def _process_source_table(self, table_name: str, source_type: str, stats: EnrichmentRunStats) -> None:
+        """Process one configured source table in paged batches.
+
+        Args:
+            table_name: Physical table name in the `public` schema.
+            source_type: Canonical source identifier used downstream.
+            stats: Mutable run statistics object updated in place.
+        """
         offset = 0
         batch_index = 0
 
@@ -81,14 +111,19 @@ class EnrichmentPipeline:
             batch_index += 1
 
     async def _process_record(self, record: SourceRecord, stats: EnrichmentRunStats) -> None:
+        """Process one source record through filter, enrich, embed, and write.
+
+        Args:
+            record: Canonical source record to process.
+            stats: Mutable run statistics object updated in place.
+        """
         if not self._is_candidate_text(record.raw_text):
             stats.prefiltered += 1
             return
 
         async with self._semaphore:
             try:
-                raw_llm = await self._providers.llm.enrich(record)
-                payload = parse_json_or_null(raw_llm)
+                payload = await self._providers.llm.enrich(record)
                 if payload is None:
                     stats.llm_null += 1
                     return
@@ -120,6 +155,14 @@ class EnrichmentPipeline:
 
     @staticmethod
     def _is_candidate_text(raw_text: str) -> bool:
+        """Run low-cost text screening before invoking the LLM.
+
+        Args:
+            raw_text: Source record text candidate.
+
+        Returns:
+            bool: `True` when the text passes minimum length/relevance checks.
+        """
         text = raw_text.strip()
         if not text:
             return False

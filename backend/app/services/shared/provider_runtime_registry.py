@@ -88,7 +88,7 @@ def _google_checkpoint_config() -> CheckpointProviderConfig[Any]:
         GooglePlayScrapeCheckpoint,
         session_factory,
     )
-    from app.schemas.google_play.response import ScrapeGoogleAppStoreCheckpointResponse
+    from app.pydanticSchemas.google_play.response import ScrapeGoogleAppStoreCheckpointResponse
     from app.services.google_play_service.file_state_store import (
         build_checkpoint_summary,
         build_default_state,
@@ -127,7 +127,7 @@ def _apple_checkpoint_config() -> CheckpointProviderConfig[Any]:
         AppleAppStoreScrapeCheckpoint,
         session_factory,
     )
-    from app.schemas.apple_app_store.response import ScrapeAppleAppStoreCheckpointResponse
+    from app.pydanticSchemas.apple_app_store.response import ScrapeAppleAppStoreCheckpointResponse
     from app.services.apple_app_store_service.file_state_store import (
         build_checkpoint_summary,
         build_default_state,
@@ -166,7 +166,7 @@ def _reddit_checkpoint_config() -> CheckpointProviderConfig[Any]:
         RedditScrapeCheckpoint,
         session_factory,
     )
-    from app.schemas.reddit.response import ScrapeRedditCheckpointResponse
+    from app.pydanticSchemas.reddit.response import ScrapeRedditCheckpointResponse
     from app.services.reddit_service.file_state_store import (
         build_checkpoint_summary,
         build_default_state,
@@ -200,8 +200,8 @@ def _google_scheduler_config() -> SchedulerProviderConfig[Any, Any]:
     """Build Google Play scheduler provider config."""
 
     from app.config import SCHEDULER_ENABLED_ON_STARTUP, SCHEDULER_INTERVAL_SECONDS
-    from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest
-    from app.schemas.google_play.response import GooglePlaySchedulerResponse
+    from app.pydanticSchemas.google_play.request import ScrapeGoogleAppStoreRequest
+    from app.pydanticSchemas.google_play.response import GooglePlaySchedulerResponse
     from app.services.google_play_service.play_scrapper_service import run_scrape
 
     return SchedulerProviderConfig(
@@ -230,8 +230,8 @@ def _apple_scheduler_config() -> SchedulerProviderConfig[Any, Any]:
         APPLE_SCHEDULER_ENABLED_ON_STARTUP,
         APPLE_SCHEDULER_INTERVAL_SECONDS,
     )
-    from app.schemas.apple_app_store.request import ScrapeAppleAppStoreRequest
-    from app.schemas.apple_app_store.response import AppleAppStoreSchedulerResponse
+    from app.pydanticSchemas.apple_app_store.request import ScrapeAppleAppStoreRequest
+    from app.pydanticSchemas.apple_app_store.response import AppleAppStoreSchedulerResponse
     from app.services.apple_app_store_service.apple_scrapper_service import run_scrape
 
     return SchedulerProviderConfig(
@@ -257,8 +257,8 @@ def _reddit_scheduler_config() -> SchedulerProviderConfig[Any, Any]:
     """Build Reddit scheduler provider config."""
 
     from app.config import REDDIT_SCHEDULER_ENABLED_ON_STARTUP, REDDIT_SCHEDULER_INTERVAL_SECONDS
-    from app.schemas.reddit.request import ScrapeRedditRequest
-    from app.schemas.reddit.response import RedditSchedulerResponse
+    from app.pydanticSchemas.reddit.request import ScrapeRedditRequest
+    from app.pydanticSchemas.reddit.response import RedditSchedulerResponse
     from app.services.reddit_service.scrapper_service import run_scrape
 
     return SchedulerProviderConfig(

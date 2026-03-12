@@ -1,12 +1,13 @@
 """FastAPI application entrypoint."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.apple_app_store import router as apple_app_store_router
 from app.api.v1.google_play import router as google_play_router
-from app.api.v1.product_hunt import router as product_hunt_router
 from app.api.v1.reddit import router as reddit_router
 from app.api.v1.scheduler import router as scheduler_router
+from app.api.v1.search import router as search_router
 from app.services.shared.logger import configure_logging
 from app.services.shared.scheduler_registry_service import (
     scheduler_shutdown_all,
@@ -14,11 +15,21 @@ from app.services.shared.scheduler_registry_service import (
 )
 
 app = FastAPI(title="App Intelligence Scraper API", version="1.0.0")
+
+# Configure CORS for frontend access
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allow all origins for development
+    allow_credentials=True,
+    allow_methods=["*"],  # Allow all methods
+    allow_headers=["*"],  # Allow all headers
+    expose_headers=["*"],  # Expose all headers
+)
 app.include_router(google_play_router)
 app.include_router(apple_app_store_router)
-app.include_router(product_hunt_router)
 app.include_router(reddit_router)
 app.include_router(scheduler_router)
+app.include_router(search_router)
 
 
 @app.on_event("startup")

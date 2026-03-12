@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
 
-from app.schemas.scheduler import (
+from app.pydanticSchemas.scheduler import (
     SchedulerProvidersResponse,
     ScraperSchedulerResponse,
     StartScraperSchedulerRequest,

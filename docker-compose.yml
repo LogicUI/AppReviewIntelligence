@@ -22,6 +22,25 @@ x-n8n-env: &n8n-env
   OLLAMA_HOST: http://ollama:11434
   OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL}
 
+x-prefect-server-env: &prefect-server-env
+  TZ: ${TZ}
+  PREFECT_API_DATABASE_CONNECTION_URL: ${PREFECT_API_DATABASE_CONNECTION_URL:-sqlite+aiosqlite:////root/.prefect/prefect.db}
+
+x-prefect-runner-env: &prefect-runner-env
+  TZ: ${TZ}
+  PREFECT_API_URL: http://prefect-server:4200/api
+  PYTHONPATH: /opt/app/backend
+  SUPABASE_DSN: ${PREFECT_SUPABASE_DSN:-postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+  OLLAMA_BASE_URL: http://ollama:11434
+  OLLAMA_EMBED_MODEL: ${OLLAMA_EMBEDDING_MODEL}
+  LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
+  LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+  ETL_BATCH_SIZE: ${ETL_BATCH_SIZE:-100}
+  ETL_MAX_CONCURRENCY: ${ETL_MAX_CONCURRENCY:-20}
+  ETL_MAX_BATCHES_PER_SOURCE: ${ETL_MAX_BATCHES_PER_SOURCE:-}
+
 services:
   postgres:
     image: supabase/postgres:15.8.1.060
@@ -216,6 +235,47 @@ services:
     volumes:
       - ./scripts/ollama_bootstrap.sh:/scripts/ollama_bootstrap.sh:ro
     entrypoint: ["/bin/sh", "/scripts/ollama_bootstrap.sh"]
+    networks:
+      - app_net
+
+  prefect-server:
+    image: prefecthq/prefect:3-python3.12
+    restart: unless-stopped
+    environment:
+      <<: *prefect-server-env
+    ports:
+      - "${PREFECT_PORT:-4200}:4200"
+    command: prefect server start --host 0.0.0.0 --port 4200
+    volumes:
+      - ./.local/prefect:/root/.prefect
+    networks:
+      - app_net
+
+  prefect-etl-runner:
+    image: python:3.12-slim
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      prefect-server:
+        condition: service_started
+    environment:
+      <<: *prefect-runner-env
+    volumes:
+      - ./backend:/opt/app/backend
+      - ./.local/prefect:/root/.prefect
+    command: >
+      /bin/sh -lc "
+      pip install --no-cache-dir uv &&
+      if [ ! -x /opt/venv/bin/python ]; then
+        UV_CACHE_DIR=/tmp/.uv-cache uv venv /opt/venv &&
+        UV_CACHE_DIR=/tmp/.uv-cache uv pip install --python /opt/venv/bin/python prefect sqlalchemy 'psycopg[binary]' loguru pydantic openai instructor apscheduler;
+      fi &&
+      sleep 10 &&
+      /opt/venv/bin/python -m app.etl.runner.prefect_serve
+      "
     networks:
       - app_net
 

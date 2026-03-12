@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter
 
-from app.schemas.reddit.request import ScrapeRedditRequest
-from app.schemas.reddit.response import (
+from app.pydanticSchemas.reddit.request import ScrapeRedditRequest
+from app.pydanticSchemas.reddit.response import (
     ScrapeRedditCheckpointResponse,
     ScrapeRedditResponse,
 )

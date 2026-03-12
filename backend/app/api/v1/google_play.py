@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter
 
-from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest
-from app.schemas.google_play.response import (
+from app.pydanticSchemas.google_play.request import ScrapeGoogleAppStoreRequest
+from app.pydanticSchemas.google_play.response import (
     ScrapeGoogleAppStoreCheckpointResponse,
     ScrapeGoogleAppStoreResponse,
 )

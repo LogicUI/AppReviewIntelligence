@@ -1,4 +1,8 @@
-"""Settings loader for enrichment ETL runtime."""
+"""Environment-backed settings loader for enrichment ETL runtime.
+
+This module maps environment variables into the typed `EnrichmentSettings`
+dataclass so both CLI and Prefect entrypoints share one configuration source.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,14 @@ from app.dataClasses.enrichment import EnrichmentSettings
 
 
 def load_enrichment_settings() -> EnrichmentSettings:
-    """Load ETL settings from environment variables with defaults."""
+    """Load ETL settings from environment with safe defaults.
+
+    Returns:
+        EnrichmentSettings: Fully populated runtime configuration object.
+
+    Raises:
+        RuntimeError: When required DSN or LLM credentials are missing.
+    """
 
     supabase_dsn = os.getenv("SUPABASE_DSN", "").strip() or POSTGRES_DSN
     if not supabase_dsn:
@@ -37,4 +48,5 @@ def load_enrichment_settings() -> EnrichmentSettings:
         deepseek_base_url=deepseek_base_url,
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip(),
         ollama_model=os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text").strip(),
+        ollama_timeout_seconds=int(os.getenv("OLLAMA_EMBED_TIMEOUT_SECONDS", "20")),
     )

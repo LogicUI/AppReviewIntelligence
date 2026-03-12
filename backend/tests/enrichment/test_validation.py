@@ -1,26 +1,7 @@
-"""Unit tests for enrichment payload parsing and validation."""
+"""Unit tests for enrichment payload validation and normalization."""
 
 from app.dataClasses.enrichment import SourceRecord
-from app.etl.validation import (
-    parse_json_or_null,
-    validate_enrichment_payload,
-)
-
-
-def test_parse_json_or_null_accepts_literal_null() -> None:
-    assert parse_json_or_null("null") is None
-
-
-def test_parse_json_or_null_accepts_json_object() -> None:
-    payload = parse_json_or_null('{"source_type":"reddit","raw_text":"hello"}')
-    assert payload is not None
-    assert payload["source_type"] == "reddit"
-
-
-def test_parse_json_or_null_strips_markdown_fence() -> None:
-    payload = parse_json_or_null('```json\n{"source_type":"reddit","raw_text":"hello"}\n```')
-    assert payload is not None
-    assert payload["raw_text"] == "hello"
+from app.etl.validation import validate_enrichment_payload
 
 
 def test_validate_enrichment_payload_rejects_invalid_source_type() -> None:

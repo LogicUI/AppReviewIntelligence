@@ -15,7 +15,9 @@ psycopg = { version = "^3.2.12", extras = ["binary"] }
 sqlalchemy = "^2.0.44"
 playwright = "^1.49.0"
 loguru = "^0.7.2"
-llmflows = "*"
+prefect = "^3.1.10"
+openai = "^1.68.2"
+instructor = "^1.7.9"
 
 [build-system]
 requires = ["poetry-core>=1.9.0"]

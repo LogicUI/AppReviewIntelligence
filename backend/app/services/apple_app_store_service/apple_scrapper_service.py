@@ -18,9 +18,9 @@ from app.dataClasses.apple_app_store import (
     DiscoverAppsResult,
     ExclusionFilters,
 )
-from app.schemas.apple_app_store.exception import ScrapeAppleAppStoreException
-from app.schemas.apple_app_store.request import ScrapeAppleAppStoreRequest
-from app.schemas.apple_app_store.response import (
+from app.pydanticSchemas.apple_app_store.exception import ScrapeAppleAppStoreException
+from app.pydanticSchemas.apple_app_store.request import ScrapeAppleAppStoreRequest
+from app.pydanticSchemas.apple_app_store.response import (
     ScrapeAppleAppStoreResponse,
     ScrapeAppleAppStoreReviewResponse,
 )
