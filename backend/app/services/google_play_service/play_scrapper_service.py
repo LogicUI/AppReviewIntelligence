@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any
 
 from fastapi import HTTPException
@@ -11,6 +12,7 @@ from google_play_scraper import Sort, reviews, search
 from google_play_scraper.features.reviews import _ContinuationToken
 
 from app.config import DEFAULT_EXCLUDED_APP_IDS, DEFAULT_SCAN_TERMS
+from app.services.shared.logger import get_logger
 from app.dataClasses.google_play import (
     AppFetchTask,
     ApplyFetchResults,
@@ -30,10 +32,10 @@ from app.services.google_play_service.checkpoint_service import (
     save_state,
 )
 from app.services.google_play_service.file_state_store import append_reviews
-from app.services.google_play_service.quality_filter_service import (
-    evaluate_review_quality,
-)
-from app.services.google_play_service.time_utils import utc_now_iso
+from app.services.shared.quality_filter_service import evaluate_review_quality
+from app.services.shared.time_utils import utc_now_iso
+
+logger = get_logger(__name__)
 
 
 def token_to_json(token: _ContinuationToken | None) -> dict[str, Any] | None:
@@ -194,6 +196,13 @@ async def _discover_apps(
     errors: list[dict[str, str]] = []
     new_apps = 0
 
+    logger.debug(
+        "Starting app discovery",
+        scan_terms_count=len(scan_terms),
+        terms_per_run=req.scan_terms_per_run,
+        apps_per_term=req.apps_per_term,
+    )
+
     for _ in range(req.scan_terms_per_run):
         if not scan_terms:
             break
@@ -211,7 +220,19 @@ async def _discover_apps(
                 lang=req.lang,
                 country=req.country,
             )
+            logger.debug(
+                "App search completed",
+                scan_term=scan_term,
+                apps_found=len(app_rows),
+            )
         except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "App search failed",
+                scan_term=scan_term,
+                error_type=type(exc).__name__,
+                error_message=str(exc),
+                exc_info=True,
+            )
             errors.append({"stage": "search", "query": scan_term, "error": str(exc)})
             continue
 
@@ -222,13 +243,17 @@ async def _discover_apps(
             app_name = str(app_row.get("title") or app_id)
             app_name_lc = app_name.lower()
             if app_id in excluded_app_ids:
+                logger.debug("App excluded by ID", app_id=app_id, app_name=app_name)
                 continue
             if any(keyword in app_name_lc for keyword in excluded_app_name_keywords):
+                logger.debug("App excluded by keyword", app_id=app_id, app_name=app_name)
                 continue
             if app_id not in seen_app_ids:
                 seen_app_ids.add(app_id)
                 new_apps += 1
+                logger.debug("New app discovered", app_id=app_id, app_name=app_name, total_new=new_apps)
             if app_id in completed_apps:
+                logger.debug("App already completed, skipping", app_id=app_id)
                 continue
             cursor = token_from_json(state["app_review_tokens"].get(app_id))
             apps_to_fetch.append(
@@ -239,6 +264,13 @@ async def _discover_apps(
                     cursor=cursor,
                 )
             )
+
+    logger.info(
+        "App discovery completed",
+        apps_queued=len(apps_to_fetch),
+        new_apps_discovered=new_apps,
+        scan_terms_used=touched_scan_terms,
+    )
 
     return DiscoverAppsResult(
         apps_to_fetch=apps_to_fetch,
@@ -278,7 +310,16 @@ async def fetch_reviews_for_app(
     cursor = start_cursor
     pages_done = 0
 
-    for _ in range(req.review_pages_per_app):
+    logger.info(
+        "Fetching reviews for app",
+        app_id=app_id,
+        app_name=app_name,
+        scan_term=scan_term,
+        has_cursor=start_cursor is not None,
+        max_pages=req.review_pages_per_app,
+    )
+
+    for page_num in range(req.review_pages_per_app):
         try:
             batch_rows, next_cursor = await asyncio.to_thread(
                 reviews,
@@ -289,7 +330,22 @@ async def fetch_reviews_for_app(
                 count=req.review_batch_size,
                 continuation_token=cursor,
             )
+            logger.debug(
+                "Review page fetched",
+                app_id=app_id,
+                page_num=page_num + 1,
+                reviews_count=len(batch_rows),
+                has_next_cursor=next_cursor is not None,
+            )
         except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "Review page fetch failed",
+                app_id=app_id,
+                page_num=page_num + 1,
+                error_type=type(exc).__name__,
+                error_message=str(exc),
+                exc_info=True,
+            )
             errors.append({"stage": "reviews", "appId": app_id, "error": str(exc)})
             break
 
@@ -297,7 +353,16 @@ async def fetch_reviews_for_app(
         pages_done += 1
         cursor = next_cursor
         if cursor is None:
+            logger.debug("All reviews fetched for app (cursor exhausted)", app_id=app_id)
             break
+
+    logger.info(
+        "App review fetch completed",
+        app_id=app_id,
+        pages_fetched=pages_done,
+        total_reviews=len(rows),
+        is_complete=cursor is None,
+    )
 
     return AppReviewFetchResult(
         app_id=app_id,
@@ -333,6 +398,12 @@ async def _fetch_all_reviews(
     if req.max_concurrency < 1:
         raise HTTPException(status_code=400, detail="max_concurrency must be >= 1")
 
+    logger.info(
+        "Starting concurrent review fetch for all apps",
+        apps_count=len(apps_to_fetch),
+        max_concurrency=req.max_concurrency,
+    )
+
     sem = asyncio.Semaphore(req.max_concurrency)
 
     async def _run_with_limit(item: AppFetchTask) -> AppReviewFetchResult:
@@ -346,7 +417,19 @@ async def _fetch_all_reviews(
                 item.cursor,
             )
 
-    return await asyncio.gather(*(_run_with_limit(item) for item in apps_to_fetch))
+    results = await asyncio.gather(*(_run_with_limit(item) for item in apps_to_fetch))
+
+    total_reviews = sum(len(r.rows) for r in results)
+    total_errors = sum(len(r.errors) for r in results)
+
+    logger.info(
+        "Concurrent review fetch completed",
+        apps_processed=len(results),
+        total_reviews_fetched=total_reviews,
+        total_errors=total_errors,
+    )
+
+    return results
 
 
 def _apply_fetch_results(
@@ -370,10 +453,17 @@ def _apply_fetch_results(
 
     processed_apps = 0
     new_reviews = 0
+    duplicate_reviews = 0
+    failed_quality = 0
     output_lines: list[str] = []
     response_reviews: list[ScrapeGoogleAppStoreReviewResponse] = []
     raw_records: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+
+    logger.debug(
+        "Applying fetch results to state",
+        apps_to_process=len(results),
+    )
 
     for result in results:
         processed_apps += 1
@@ -385,6 +475,7 @@ def _apply_fetch_results(
         if result.completed:
             state["app_review_tokens"].pop(result.app_id, None)
             completed_apps.add(result.app_id)
+            logger.debug("App marked as completed", app_id=result.app_id)
         else:
             state["app_review_tokens"][result.app_id] = token_to_json(
                 result.next_cursor
@@ -393,6 +484,7 @@ def _apply_fetch_results(
         for item in result.rows:
             review_id = item.get("reviewId")
             if not review_id or review_id in seen_review_ids:
+                duplicate_reviews += 1
                 continue
             seen_review_ids.add(review_id)
             quality = evaluate_review_quality(
@@ -420,6 +512,8 @@ def _apply_fetch_results(
                         review=item,
                     )
                 )
+            else:
+                failed_quality += 1
             raw_records.append(
                 {
                     "review_id": review_id,
@@ -440,6 +534,15 @@ def _apply_fetch_results(
                     "quality_version": quality.version,
                 }
             )
+
+    logger.info(
+        "Fetch results applied",
+        apps_processed=processed_apps,
+        new_reviews=new_reviews,
+        duplicate_reviews=duplicate_reviews,
+        failed_quality=failed_quality,
+        total_raw_records=len(raw_records),
+    )
 
     return ApplyFetchResults(
         processed_apps=processed_apps,
@@ -491,6 +594,16 @@ async def run_scrape(req: ScrapeGoogleAppStoreRequest) -> ScrapeGoogleAppStoreRe
         HTTPException: If request parameters are invalid (for example unknown
         sort value or invalid concurrency).
     """
+    start_time = time.time()
+
+    logger.info(
+        "Starting Google Play scrape job",
+        target_reviews=req.target_reviews_count,
+        max_cycles=req.max_run_cycles,
+        sort=req.sort,
+        lang=req.lang,
+        country=req.country,
+    )
 
     state = load_state()
     scan_terms = _effective_scan_terms(req, state)
@@ -498,6 +611,15 @@ async def run_scrape(req: ScrapeGoogleAppStoreRequest) -> ScrapeGoogleAppStoreRe
     target_reviews = req.target_reviews_count
     cycle_limit = req.max_run_cycles if target_reviews else 1
     exclusions = _build_exclusions(req)
+
+    logger.debug(
+        "Scrape configuration loaded",
+        scan_terms_count=len(scan_terms),
+        excluded_app_ids=len(exclusions.excluded_app_ids),
+        excluded_keywords=len(exclusions.excluded_app_name_keywords),
+        previously_seen_apps=len(state["seen_app_ids"]),
+        previously_seen_reviews=len(state["seen_review_ids"]),
+    )
 
     seen_app_ids = set(state["seen_app_ids"])
     seen_review_ids = set(state["seen_review_ids"])
@@ -508,7 +630,10 @@ async def run_scrape(req: ScrapeGoogleAppStoreRequest) -> ScrapeGoogleAppStoreRe
     all_response_reviews: list[ScrapeGoogleAppStoreReviewResponse] = []
     all_errors: list[dict[str, str]] = []
 
-    for _ in range(cycle_limit):
+    cycle = 0
+    for cycle in range(cycle_limit):
+        logger.info("Starting scrape cycle", cycle_num=cycle + 1, max_cycles=cycle_limit)
+
         discover_result = await _discover_apps(
             req=req,
             state=state,
@@ -521,6 +646,7 @@ async def run_scrape(req: ScrapeGoogleAppStoreRequest) -> ScrapeGoogleAppStoreRe
         all_errors.extend(discover_result.errors)
 
         if not discover_result.apps_to_fetch:
+            logger.info("No more apps to fetch in this cycle", cycle_num=cycle + 1)
             if target_reviews and len(all_response_reviews) < target_reviews:
                 continue
             break
@@ -540,16 +666,42 @@ async def run_scrape(req: ScrapeGoogleAppStoreRequest) -> ScrapeGoogleAppStoreRe
         all_raw_records.extend(apply_result.raw_records)
         all_response_reviews.extend(apply_result.response_reviews)
 
+        logger.info(
+            "Scrape cycle completed",
+            cycle_num=cycle + 1,
+            total_reviews_collected=len(all_response_reviews),
+            target_reviews=target_reviews,
+        )
+
         if target_reviews and len(all_response_reviews) >= target_reviews:
+            logger.info("Target review count reached", target=target_reviews, collected=len(all_response_reviews))
             break
 
     if target_reviews:
         all_response_reviews = all_response_reviews[:target_reviews]
 
+    logger.info(
+        "Persisting results",
+        output_lines_count=len(all_output_lines),
+        raw_records_count=len(all_raw_records),
+        response_reviews_count=len(all_response_reviews),
+    )
+
     append_raw_records(all_raw_records)
     append_reviews(all_output_lines)
     _finalize_state(state, seen_app_ids, seen_review_ids, completed_apps)
     save_state(state)
+
+    duration = time.time() - start_time
+
+    logger.info(
+        "Google Play scrape job completed",
+        cycles_completed=cycle + 1,
+        reviews_collected=len(all_response_reviews),
+        raw_records_saved=len(all_raw_records),
+        errors_count=len(all_errors),
+        duration_seconds=round(duration, 2),
+    )
 
     return ScrapeGoogleAppStoreResponse(
         status="ok",

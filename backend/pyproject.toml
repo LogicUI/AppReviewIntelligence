@@ -13,6 +13,9 @@ google-play-scraper = "^1.2.7"
 apscheduler = "^3.11.1"
 psycopg = { version = "^3.2.12", extras = ["binary"] }
 sqlalchemy = "^2.0.44"
+playwright = "^1.49.0"
+loguru = "^0.7.2"
+llmflows = "*"
 
 [build-system]
 requires = ["poetry-core>=1.9.0"]

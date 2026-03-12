@@ -1,12 +1,5 @@
-"""Time helpers for Google Play service modules."""
+"""Backward-compatible Google Play time utility facade."""
 
-from __future__ import annotations
+from app.services.shared.time_utils import utc_now_iso
 
-from datetime import UTC, datetime
-
-
-def utc_now_iso() -> str:
-    """Return current UTC timestamp in ISO-8601 format."""
-
-    return datetime.now(UTC).isoformat()
-
+__all__ = ["utc_now_iso"]

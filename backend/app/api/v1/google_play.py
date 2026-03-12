@@ -2,20 +2,16 @@
 
 from fastapi import APIRouter
 
-from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest, StartGooglePlaySchedulerRequest
+from app.schemas.google_play.request import ScrapeGoogleAppStoreRequest
 from app.schemas.google_play.response import (
-    GooglePlaySchedulerResponse,
     ScrapeGoogleAppStoreCheckpointResponse,
     ScrapeGoogleAppStoreResponse,
 )
-from app.services.google_play_service import (
+from app.services.google_play_service.checkpoint_service import (
     get_checkpoint,
     reset_checkpoint_summary,
-    run_scrape,
-    scheduler_status,
-    start_scheduler,
-    stop_scheduler,
 )
+from app.services.google_play_service.play_scrapper_service import run_scrape
 from app.services.google_play_service.time_utils import utc_now_iso
 
 router = APIRouter(prefix="/v1", tags=["google-play"])
@@ -34,7 +30,10 @@ async def health() -> dict[str, str]:
 
 @router.get("/scrape-google-app-store/checkpoint", response_model=ScrapeGoogleAppStoreCheckpointResponse)
 async def checkpoint() -> ScrapeGoogleAppStoreCheckpointResponse:
-    """Return persisted checkpoint counters for scraper progress visibility.
+    """Return persisted checkpoint counters for Google Play scraper progress visibility.
+
+    Provides snapshot of current scraping position including scan index, discovered
+    apps and reviews counts, pagination cursor tracking, and completion status.
 
     Returns:
         ScrapeGoogleAppStoreCheckpointResponse: Summary of query cursor, app/review dedupe counts,
@@ -46,7 +45,15 @@ async def checkpoint() -> ScrapeGoogleAppStoreCheckpointResponse:
 
 @router.post("/scrape-google-app-store/checkpoint/reset", response_model=ScrapeGoogleAppStoreCheckpointResponse)
 async def checkpoint_reset() -> ScrapeGoogleAppStoreCheckpointResponse:
-    """Reset crawler checkpoint so the next run starts from the beginning."""
+    """Reset Google Play crawler checkpoint to initial state.
+
+    Clears all checkpoint state including scan index, dedupe sets, and pagination
+    cursors. Next scrape run will start from the beginning of the scan term list.
+
+    Returns:
+        ScrapeGoogleAppStoreCheckpointResponse: Checkpoint summary after reset
+        with all counters cleared to initial values.
+    """
 
     return reset_checkpoint_summary()
 
@@ -55,36 +62,18 @@ async def checkpoint_reset() -> ScrapeGoogleAppStoreCheckpointResponse:
 async def scrape_google_app_store(req: ScrapeGoogleAppStoreRequest) -> ScrapeGoogleAppStoreResponse:
     """Run resumable Google Play scrape cycles with checkpoint persistence.
 
+    Orchestrates app discovery, review fetching, quality filtering, and checkpoint
+    updates. Supports targeted review counts for early termination and bounded
+    concurrency for rate limit protection.
+
     Args:
         req: Request payload controlling locale, discovery breadth, review page
             depth, bounded async concurrency, and optional target review count.
 
     Returns:
         ScrapeGoogleAppStoreResponse: Scrape result payload containing unique reviews
-        captured in this run and non-fatal scrape errors.
+        captured in this run (up to target_reviews_count if specified) and non-fatal
+        scrape errors encountered during execution.
     """
 
     return await run_scrape(req)
-
-
-@router.get("/scrape-google-app-store/scheduler", response_model=GooglePlaySchedulerResponse)
-async def scrape_google_app_store_scheduler_status() -> GooglePlaySchedulerResponse:
-    """Return current scheduler status for periodic scraping."""
-
-    return scheduler_status()
-
-
-@router.post("/scrape-google-app-store/scheduler/start", response_model=GooglePlaySchedulerResponse)
-async def scrape_google_app_store_scheduler_start(
-    req: StartGooglePlaySchedulerRequest,
-) -> GooglePlaySchedulerResponse:
-    """Start periodic scraping with configurable interval and scrape payload."""
-
-    return start_scheduler(req.scrape, req.interval_seconds)
-
-
-@router.post("/scrape-google-app-store/scheduler/stop", response_model=GooglePlaySchedulerResponse)
-async def scrape_google_app_store_scheduler_stop() -> GooglePlaySchedulerResponse:
-    """Stop periodic scraping while leaving manual endpoint available."""
-
-    return stop_scheduler()
